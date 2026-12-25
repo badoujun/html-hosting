@@ -7,8 +7,8 @@
 - `/`：公开站点主页（站点名称 + 发布时间，按发布时间倒序）
 - `/s/<slug>/`：当前版本公开页面（无需认证）
 - `/v/<slug>/<version>/`：指定版本公开页面（无需认证）
-- `/admin/`：管理页（Token 保护）
-- `/admin/api/...`：管理 API（Bearer Token）
+- `/admin/`：管理页（未登录显示 Token 登录页，登录后可发布、回滚与删除）
+- `/admin/api/...`：管理 API（Bearer Token，服务端校验）
 - `/mcp`：MCP 端点（Bearer Token）
 - `/healthz`：健康检查
 
@@ -94,7 +94,7 @@ Authorization: Bearer <token>
 
 服务不提供任何返回 token 的 HTTP 端点。比较 token 时对双方做 SHA-256 后使用恒定时间比较。
 
-管理页把 token 缓存在当前标签页的 `sessionStorage` 中，刷新页面会自动重连，无需重新输入；关闭标签页后缓存消失。不使用 `localStorage`、cookie 或 URL 保存 token。收到 `401` 时会清除缓存并提示重新输入。
+管理页打开时先显示登录页（不展示任何站点数据）：未登录或缓存失效时停留在登录页，只有填写正确 token 并通过服务端校验（`GET /admin/api/auth`）后才进入管理界面；管理 API 在服务端统一校验 Bearer token，未携带或错误直接返回 `401`，不只是前端隐藏页面。登录态缓存在当前标签页的 `sessionStorage` 中：刷新页面会自动重新校验并进入，关闭标签页后缓存消失；选择 `sessionStorage` 而不是 `localStorage` 是因为它按标签页隔离，同一源下用户发布的 HTML 在新标签页中读不到管理 token。不使用 cookie 或 URL 保存 token。管理页顶部有明确的“退出登录”按钮，点击后清除缓存并返回登录页；任何请求收到 `401` 时会自动清除缓存、回到登录页并提示重新输入。token 错误时登录表单给出清晰提示。
 
 > 安全提示：单端口模式下，用户发布的 HTML 与管理页处于同一源。`sessionStorage` 按标签页隔离，公开站点链接都以 `target="_blank" rel="noopener noreferrer"` 在新标签页打开，因此新标签页中的用户脚本读不到管理标签页的 token；但仍不要把不可信用户 HTML 和管理页放在同一可信边界内。生产环境建议用反向代理把公开域名（如 `sites.example.com`）与管理域名（如 `admin.example.com`）指向同一个 `8081` 上游，使两者成为不同浏览器源（见“反向代理与 HTTPS”）。
 
@@ -207,6 +207,7 @@ curl -fsS http://localhost:8081/mcp \
 
 | 方法与路径 | 输入 | 输出 |
 |---|---|---|
+| `GET /admin/api/auth` | 无（需 Bearer token） | `{ "authenticated": true }`；用于登录页校验 token，无 token 或 token 错误返回 `401 UNAUTHORIZED` |
 | `POST /admin/api/sites/publish` | `multipart/form-data`：`file`（`.html` / `.htm` / `.zip`），必填 `name`，可选 `entry`、`message`；同名已有站点发布新版本，否则自动生成 slug 创建新站点 | `PublishResult` |
 | `POST /admin/api/sites/:slug/publish` | 同上；`name` 可选（已有站点省略时保留原名；新 slug 省略时返回 `INVALID_INPUT`） | `PublishResult` |
 | `GET /admin/api/sites` | 无 | `{ "sites": SiteSummary[] }` |
@@ -217,7 +218,7 @@ curl -fsS http://localhost:8081/mcp \
 `SiteSummary` 字段：`name`、`slug`、`currentVersion`、`entry`、`publishedAt`（最新发布时间）、`updatedAt`、`url`、`versionUrl`。  
 `PublishResult` 字段：`name`、`slug`、`version`、`entry`、`url`、`versionUrl`、`createdAt`、`fileCount`、`totalBytes`、`message`。
 
-管理页包含 Token 连接（`sessionStorage` 缓存，刷新自动重连）、站点列表（名称为主、slug 为辅）、发布表单（只填站点名称，slug 自动生成；同名已有站点发布新版本，选中站点后也可直接发布新版本，或点“新建站点”）、版本历史表（当前标记、版本链接、回滚按钮）与删除站点按钮；发布后展示公开 URL 与版本 URL。回滚和删除前会弹出确认框。管理页静态资源由服务从内存返回，带严格 CSP、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff` 和 `Cache-Control: no-store`。
+管理页包含独立的 Token 登录页（校验通过后进入管理界面，`sessionStorage` 缓存，刷新自动重连，顶部提供“退出登录”）、站点列表（名称为主、slug 为辅）、发布表单（只填站点名称，slug 自动生成；同名已有站点发布新版本，选中站点后也可直接发布新版本，或点“新建站点”）、版本历史表（当前标记、版本链接、回滚按钮）与删除站点按钮；发布后展示公开 URL 与版本 URL 及复制按钮。界面提供加载态、空状态、错误提示与 toast 反馈，窄屏下表格切换为卡片布局。回滚和删除前会弹出确认框。管理页静态资源由服务从内存返回，带严格 CSP、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff` 和 `Cache-Control: no-store`。
 
 错误体统一为：
 

@@ -190,15 +190,15 @@ export function renderPublicHomepage(sites: SiteSummary[]): string {
   const rows = sorted
     .map(
       (site) => `<tr>
-  <td><a href="/s/${encodeURIComponent(site.slug)}/" target="_blank" rel="noopener noreferrer">${escapeHtml(site.name)}</a></td>
-  <td><time datetime="${escapeHtml(site.publishedAt)}">${escapeHtml(formatPublishedAt(site.publishedAt))}</time></td>
+  <td data-label="站点名称"><a href="/s/${encodeURIComponent(site.slug)}/" target="_blank" rel="noopener noreferrer">${escapeHtml(site.name)}</a></td>
+  <td data-label="发布时间"><time datetime="${escapeHtml(site.publishedAt)}">${escapeHtml(formatPublishedAt(site.publishedAt))}</time></td>
 </tr>`,
     )
     .join('\n');
   const body =
     rows.length > 0
       ? rows
-      : '<tr><td colspan="2" class="empty">暂无站点</td></tr>';
+      : '<tr class="empty-row"><td colspan="2" class="empty"><span class="empty-icon" aria-hidden="true">＋</span><span class="empty-title">暂无站点</span><span class="empty-text">在管理台发布第一个站点后，会按发布时间倒序出现在这里。</span></td></tr>';
 
   return `<!doctype html>
 <html lang="zh-CN">
@@ -209,13 +209,19 @@ export function renderPublicHomepage(sites: SiteSummary[]): string {
   <style>
     :root {
       color-scheme: light;
-      --paper: #edf0ef;
-      --surface: #fbfcfb;
-      --ink: #15211f;
-      --muted: #586763;
-      --line: #c6d1ce;
-      --accent: #0e665c;
-      --accent-strong: #0a4e46;
+      --bg: #edf2ef;
+      --surface: #ffffff;
+      --surface-muted: #f6f9f7;
+      --surface-tint: #eef5f2;
+      --ink: #13201d;
+      --ink-soft: #2e3f3a;
+      --muted: #5d6e68;
+      --line: #d6e0db;
+      --line-strong: #b0c0ba;
+      --accent: #0b6b5f;
+      --accent-strong: #084f46;
+      --accent-bright: #12a090;
+      --accent-soft: #e0f1ec;
       --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
       --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
     }
@@ -223,51 +229,170 @@ export function renderPublicHomepage(sites: SiteSummary[]): string {
     body {
       margin: 0;
       min-height: 100vh;
-      background: var(--paper);
       color: var(--ink);
+      background:
+        radial-gradient(1100px 520px at 12% -12%, rgba(18, 160, 144, 0.16), transparent 62%),
+        radial-gradient(900px 460px at 92% 0%, rgba(11, 107, 95, 0.09), transparent 58%),
+        var(--bg);
       font-family: var(--sans);
       line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
     }
-    main { max-width: 920px; margin: 0 auto; padding: 40px 24px 56px; }
-    header { padding-bottom: 18px; border-bottom: 2px solid var(--ink); }
-    h1 { margin: 0; font-size: 1.9rem; line-height: 1.15; letter-spacing: -0.02em; }
-    .subtitle { margin: 6px 0 0; color: var(--muted); font-family: var(--mono); font-size: 0.8rem; }
-    .table-wrap { margin-top: 20px; background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--ink); overflow-x: auto; }
+    main { max-width: 1040px; margin: 0 auto; padding: 48px 24px 64px; }
+    .masthead {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
+    .brand-mark {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 48px;
+      height: 48px;
+      color: #ffffff;
+      background: linear-gradient(140deg, var(--accent-bright), var(--accent-strong));
+      border-radius: 14px;
+      box-shadow: 0 8px 18px -10px rgba(8, 79, 70, 0.9);
+      font-family: var(--mono);
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.04em;
+    }
+    h1 { margin: 0; font-size: 2rem; line-height: 1.2; letter-spacing: -0.03em; font-weight: 750; }
+    .subtitle { margin: 4px 0 0; color: var(--muted); font-family: var(--mono); font-size: 0.74rem; letter-spacing: 0.02em; }
+    .admin-link {
+      flex: none;
+      padding: 8px 14px;
+      color: var(--accent-strong);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      font-size: 0.82rem;
+      font-weight: 650;
+      text-decoration: none;
+      transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+    }
+    .admin-link:hover { color: #ffffff; background: var(--accent); border-color: var(--accent); }
+    .table-card {
+      overflow: hidden;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      box-shadow: 0 18px 44px -28px rgba(19, 32, 29, 0.35), 0 2px 8px rgba(19, 32, 29, 0.04);
+    }
+    .table-wrap { width: 100%; overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; }
-    th, td { padding: 14px 16px; text-align: left; border-bottom: 1px solid var(--line); }
-    th { color: var(--muted); font-size: 0.82rem; font-weight: 600; white-space: nowrap; border-bottom-color: var(--line); }
+    th, td { padding: 15px 20px; text-align: left; border-bottom: 1px solid var(--line); }
+    th {
+      color: var(--muted);
+      background: var(--surface-muted);
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
     tbody tr:last-child td { border-bottom: 0; }
-    tbody tr:hover td { background: #eef6f3; }
-    td:first-child { font-weight: 700; }
-    td:last-child { width: 230px; color: var(--muted); font-family: var(--mono); font-size: 0.82rem; white-space: nowrap; }
+    tbody tr { transition: background-color 120ms ease; }
+    tbody tr:hover td { background: var(--surface-tint); }
+    tbody td:first-child { font-weight: 700; }
+    tbody td:last-child:not(.empty) { width: 250px; color: var(--muted); font-family: var(--mono); font-size: 0.78rem; white-space: nowrap; }
     a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
     a:hover { color: var(--accent-strong); }
     a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    .empty { padding: 28px 16px; color: var(--muted); text-align: center; font-weight: 400; }
-    @media (max-width: 560px) {
-      main { padding: 24px 16px 40px; }
-      h1 { font-size: 1.5rem; }
-      th, td { padding: 12px 12px; }
-      td:last-child { width: auto; white-space: normal; }
+    .empty-row td { width: auto; padding: 0; white-space: normal; }
+    .empty {
+      display: grid;
+      justify-items: center;
+      gap: 6px;
+      padding: 44px 20px;
+      color: var(--muted);
+      text-align: center;
+      font-weight: 400;
+      white-space: normal;
+    }
+    .empty-row:hover td { background: transparent; }
+    .empty-icon {
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      margin-bottom: 4px;
+      color: var(--accent-strong);
+      background: var(--accent-soft);
+      border-radius: 50%;
+      font-family: var(--mono);
+      font-size: 1rem;
+      font-weight: 700;
+    }
+    .empty-title { color: var(--ink-soft); font-size: 0.94rem; font-weight: 700; }
+    .empty-text { max-width: 30em; font-size: 0.82rem; line-height: 1.5; }
+    .foot { margin-top: 18px; color: var(--muted); font-family: var(--mono); font-size: 0.7rem; text-align: center; letter-spacing: 0.02em; }
+    @media (max-width: 640px) {
+      main { padding: 28px 16px 44px; }
+      h1 { font-size: 1.55rem; }
+      .masthead { margin-bottom: 18px; }
+      .brand-mark { width: 42px; height: 42px; border-radius: 12px; font-size: 1.1rem; }
+      .table-card { border-radius: 14px; }
+      table, tbody, tr, td { display: block; width: 100%; }
+      thead { display: none; }
+      tbody tr { padding: 8px 14px; }
+      td {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 8px 0;
+        border-bottom: 1px dashed var(--line);
+        text-align: right;
+        white-space: normal;
+      }
+      tbody tr td:last-child:not(.empty) { width: 100%; border-bottom: 0; }
+      td::before {
+        content: attr(data-label);
+        flex: none;
+        color: var(--muted);
+        font-family: var(--mono);
+        font-size: 0.68rem;
+        text-align: left;
+      }
+      td.empty { display: grid; width: auto; padding: 32px 8px; white-space: normal; }
+      td.empty::before { content: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; }
     }
   </style>
 </head>
 <body>
   <main>
-    <header>
-      <h1>站点目录</h1>
-      <p class="subtitle">共 ${sorted.length} 个站点，按发布时间倒序</p>
+    <header class="masthead">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">H</span>
+        <div>
+          <h1>站点目录</h1>
+          <p class="subtitle">共 ${sorted.length} 个站点 · 按发布时间倒序</p>
+        </div>
+      </div>
+      <a class="admin-link" href="/admin/">管理台</a>
     </header>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr><th scope="col">站点名称</th><th scope="col">发布时间</th></tr>
-        </thead>
-        <tbody>
+    <section class="table-card" aria-label="站点列表">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th scope="col">站点名称</th><th scope="col">发布时间</th></tr>
+          </thead>
+          <tbody>
 ${body}
-        </tbody>
-      </table>
-    </div>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <p class="foot">静态站点托管 · 每次发布生成不可变版本</p>
   </main>
 </body>
 </html>`;

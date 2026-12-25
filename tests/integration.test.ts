@@ -63,6 +63,24 @@ describe('authentication and MCP endpoint', () => {
       error: { code: 'UNAUTHORIZED', message: 'missing or invalid bearer token' },
     });
 
+    response = await fetch(`${stack.baseUrl}/admin/api/auth`);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({
+      error: { code: 'UNAUTHORIZED', message: 'missing or invalid bearer token' },
+    });
+
+    response = await fetch(`${stack.baseUrl}/admin/api/auth`, {
+      headers: authHeaders('wrong-token'),
+    });
+    expect(response.status).toBe(401);
+
+    response = await fetch(`${stack.baseUrl}/admin/api/auth`, {
+      headers: authHeaders(stack.token),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ authenticated: true });
+
     response = await fetch(`${stack.baseUrl}/mcp`, {
       headers: authHeaders(stack.token),
     });
@@ -519,6 +537,10 @@ describe('admin API and admin page assets', () => {
     expect(indexHtml).toContain('站点名称');
     expect(indexHtml).toContain('sessionStorage');
     expect(indexHtml).toContain('accept=".html,.htm,.zip"');
+    expect(indexHtml).toContain('id="login-view"');
+    expect(indexHtml).toContain('验证并进入');
+    expect(indexHtml).toContain('退出登录');
+    expect(indexHtml).toContain('id="logout-button"');
     expect(indexHtml).not.toContain('slug-input');
     expect(indexHtml).not.toMatch(/<script(?![^>]*src=)/);
 
@@ -530,7 +552,9 @@ describe('admin API and admin page assets', () => {
     expect(appJs).toContain('Authorization');
     expect(appJs).toContain('window.confirm');
     expect(appJs).toContain('sessionStorage');
+    expect(appJs).toContain('/admin/api/auth');
     expect(appJs).toContain('/admin/api/sites/publish');
+    expect(appJs).toContain('退出登录');
     expect(appJs).not.toContain('localStorage');
     expect(appJs).not.toContain('document.cookie');
     expect(appJs).not.toContain('innerHTML');

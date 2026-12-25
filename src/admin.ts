@@ -84,6 +84,10 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
     return reply.header('Content-Type', 'text/css; charset=utf-8').send(assets.styleCss);
   });
 
+  app.get('/admin/api/auth', { onRequest: authHook }, async (_req, reply) => {
+    return reply.code(200).send({ authenticated: true });
+  });
+
   app.get('/admin/api/sites', { onRequest: authHook }, async (_req, reply) => {
     return reply.code(200).send({ sites: service.listSites() });
   });

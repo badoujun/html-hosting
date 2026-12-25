@@ -8,141 +8,234 @@
   <script src="/admin/app.js" defer></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
+  <div id="toast-region" class="toast-region" role="status" aria-live="polite"></div>
+
+  <section id="boot-view" class="boot-view" aria-live="polite">
+    <div class="boot-card">
       <span class="brand-mark" aria-hidden="true">H</span>
-      <div>
-        <h1>静态站点托管台</h1>
-        <p class="subtitle">发布、回滚与版本存档</p>
+      <span class="spinner" aria-hidden="true"></span>
+      <p>正在验证登录状态…</p>
+    </div>
+  </section>
+
+  <section id="login-view" class="login-view" aria-labelledby="login-title" hidden>
+    <div class="login-shell">
+      <div class="login-intro">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">H</span>
+          <div>
+            <p class="eyebrow">SELF-HOSTED STATIC HOSTING</p>
+            <p class="brand-name">静态站点托管台</p>
+          </div>
+        </div>
+        <h1 id="login-title">登录管理台</h1>
+        <p class="login-lead">输入服务启动时打印的管理 Token，解锁站点发布、版本回滚与历史查看。</p>
+        <ul class="login-points">
+          <li>发布、回滚与版本存档</li>
+          <li>Token 仅保存在当前标签页</li>
+          <li>管理接口均由服务端校验</li>
+        </ul>
+      </div>
+
+      <div class="login-card">
+        <form id="login-form" novalidate>
+          <label for="token-input">管理 Token</label>
+          <div class="token-field">
+            <input
+              id="token-input"
+              name="token"
+              type="password"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              required
+            >
+            <button id="token-toggle" class="btn btn-ghost btn-icon" type="button" aria-label="显示 Token" aria-pressed="false">显示</button>
+          </div>
+          <p id="login-error" class="alert alert-error" role="alert" hidden></p>
+          <p id="login-notice" class="alert alert-info" role="status" hidden></p>
+          <button id="login-submit" class="btn btn-primary btn-block" type="submit">验证并进入</button>
+          <p class="hint">Token 缓存在当前标签页的 <code>sessionStorage</code>，刷新后自动重连；关闭标签页即失效。</p>
+          <p class="hint hint-quiet">获取方式：<code>docker compose logs html-hosting | grep 'MCP/admin token:' | tail -1</code></p>
+        </form>
       </div>
     </div>
-    <div id="connection-pill" class="pill pill-offline">未连接</div>
-  </header>
+  </section>
 
-  <main class="layout">
-    <aside class="rail" aria-label="连接与发布">
-      <section class="panel connect-panel" aria-labelledby="connect-title">
-        <h2 id="connect-title">管理连接</h2>
-        <form id="connect-form" novalidate>
-          <label for="token-input">管理 Token</label>
-          <input
-            id="token-input"
-            name="token"
-            type="password"
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-            required
-          >
-          <button id="connect-submit" class="btn btn-primary" type="submit">连接</button>
-        </form>
-        <p id="connect-error" class="error" role="alert" hidden></p>
-        <p class="hint">Token 会缓存在当前浏览器标签页的 sessionStorage 中，刷新后自动连接；关闭标签页后需重新输入。</p>
-      </section>
-
-      <section id="publish-panel" class="panel publish-panel" aria-labelledby="publish-title" hidden>
-        <div class="section-head">
-          <h2 id="publish-title">发布站点</h2>
-          <button id="new-site" class="btn btn-quiet btn-small" type="button">新建站点</button>
-        </div>
-        <p id="publish-target" class="hint"></p>
-        <form id="publish-form" novalidate>
-          <label for="name-input">站点名称</label>
-          <input
-            id="name-input"
-            name="name"
-            type="text"
-            placeholder="例如：产品文档"
-            maxlength="100"
-            autocomplete="off"
-            required
-          >
-
-          <label for="file-input">站点文件（.html / .htm / .zip）</label>
-          <input id="file-input" name="file" type="file" accept=".html,.htm,.zip" required>
-          <p class="hint">slug 会根据站点名称自动生成。单 HTML 会固定发布为 index.html；ZIP 请把 index.html 和资源放在压缩包根目录，不会自动剥离外层文件夹。</p>
-
-          <label for="entry-input">入口文件（可选）</label>
-          <input
-            id="entry-input"
-            name="entry"
-            type="text"
-            placeholder="index.html"
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-          >
-
-          <label for="message-input">版本说明（可选）</label>
-          <input
-            id="message-input"
-            name="message"
-            type="text"
-            maxlength="500"
-            autocomplete="off"
-          >
-
-          <button id="publish-submit" class="btn btn-primary" type="submit">发布</button>
-        </form>
-      </section>
-    </aside>
-
-    <section id="workspace" class="workspace" aria-label="站点与版本管理" hidden>
-      <div id="status" class="status" role="status" aria-live="polite" hidden></div>
-
-      <section id="result-panel" class="panel result-panel" aria-labelledby="result-title" hidden>
-        <h2 id="result-title">发布结果</h2>
-        <p id="result-summary" class="mono muted"></p>
-        <dl class="result-grid">
+  <div id="app-view" hidden>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">H</span>
           <div>
-            <dt>公开地址</dt>
-            <dd><a id="result-url" target="_blank" rel="noopener"></a></dd>
+            <p class="brand-name">静态站点托管台</p>
+            <p class="subtitle">发布、回滚与版本存档</p>
           </div>
-          <div>
-            <dt>版本地址</dt>
-            <dd><a id="result-version-url" target="_blank" rel="noopener"></a></dd>
-          </div>
-        </dl>
-      </section>
+        </div>
+        <nav class="topbar-actions" aria-label="顶部操作">
+          <a class="nav-link" href="/" target="_blank" rel="noopener noreferrer">公开主页</a>
+          <span id="connection-pill" class="pill pill-online">已连接</span>
+          <button id="logout-button" class="btn btn-ghost btn-small" type="button">退出登录</button>
+        </nav>
+      </div>
+    </header>
 
-      <section class="panel" aria-labelledby="sites-title">
-        <div class="section-head">
-          <h2 id="sites-title">站点列表</h2>
-          <button id="refresh-sites" class="btn btn-quiet btn-small" type="button">刷新</button>
-        </div>
-        <p id="sites-empty" class="empty" hidden>还没有站点，从左侧发布第一个站点。</p>
-        <ul id="sites-list" class="site-list"></ul>
-      </section>
-
-      <section id="versions-panel" class="panel" aria-labelledby="versions-title" hidden>
-        <div class="section-head">
-          <div>
-            <h2 id="versions-title">版本历史</h2>
-            <p id="versions-site-label" class="mono muted"></p>
+    <main class="layout">
+      <aside class="rail" aria-label="发布站点">
+        <section id="publish-panel" class="panel publish-panel" aria-labelledby="publish-title">
+          <div class="section-head">
+            <div>
+              <h2 id="publish-title">发布站点</h2>
+              <p id="publish-target" class="section-sub"></p>
+            </div>
+            <button id="new-site" class="btn btn-ghost btn-small" type="button">新建站点</button>
           </div>
-          <button id="delete-site" class="btn btn-danger btn-small" type="button">删除站点</button>
-        </div>
-        <div class="table-wrap">
-          <table class="versions-table">
-            <thead>
-              <tr>
-                <th scope="col">版本</th>
-                <th scope="col">入口</th>
-                <th scope="col">发布时间</th>
-                <th scope="col">说明</th>
-                <th scope="col">文件数</th>
-                <th scope="col">大小</th>
-                <th scope="col">状态</th>
-                <th scope="col">版本链接</th>
-                <th scope="col">操作</th>
-              </tr>
-            </thead>
-            <tbody id="versions-body"></tbody>
-          </table>
-        </div>
-        <p id="versions-empty" class="empty" hidden>该站点暂无版本。</p>
+          <form id="publish-form" novalidate>
+            <label for="name-input">站点名称</label>
+            <input
+              id="name-input"
+              name="name"
+              type="text"
+              placeholder="例如：产品文档"
+              maxlength="100"
+              autocomplete="off"
+              required
+            >
+
+            <label for="file-input">站点文件（.html / .htm / .zip）</label>
+            <input id="file-input" name="file" type="file" accept=".html,.htm,.zip" required>
+            <p class="hint">slug 会根据站点名称自动生成。单 HTML 会固定发布为 index.html；ZIP 请把 index.html 和资源放在压缩包根目录，不会自动剥离外层文件夹。</p>
+
+            <label for="entry-input">入口文件（可选）</label>
+            <input
+              id="entry-input"
+              name="entry"
+              type="text"
+              placeholder="index.html"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+            >
+
+            <label for="message-input">版本说明（可选）</label>
+            <input
+              id="message-input"
+              name="message"
+              type="text"
+              maxlength="500"
+              placeholder="例如：更新首页文案"
+              autocomplete="off"
+            >
+
+            <button id="publish-submit" class="btn btn-primary btn-block" type="submit">发布站点</button>
+          </form>
+        </section>
+      </aside>
+
+      <section class="workspace" aria-label="站点与版本管理">
+        <section id="result-panel" class="panel result-panel" aria-labelledby="result-title" hidden>
+          <div class="result-head">
+            <span class="result-icon" aria-hidden="true">✓</span>
+            <div>
+              <h2 id="result-title">发布成功</h2>
+              <p id="result-summary" class="section-sub"></p>
+            </div>
+          </div>
+          <dl class="result-grid">
+            <div class="result-row">
+              <div>
+                <dt>公开地址</dt>
+                <dd><a id="result-url" target="_blank" rel="noopener noreferrer"></a></dd>
+              </div>
+              <button id="result-url-copy" class="btn btn-ghost btn-small" type="button">复制</button>
+            </div>
+            <div class="result-row">
+              <div>
+                <dt>版本地址</dt>
+                <dd><a id="result-version-url" target="_blank" rel="noopener noreferrer"></a></dd>
+              </div>
+              <button id="result-version-url-copy" class="btn btn-ghost btn-small" type="button">复制</button>
+            </div>
+          </dl>
+        </section>
+
+        <section class="panel" aria-labelledby="sites-title">
+          <div class="section-head">
+            <div>
+              <h2 id="sites-title">站点列表</h2>
+              <p id="sites-summary" class="section-sub">按最近发布时间排序</p>
+            </div>
+            <button id="refresh-sites" class="btn btn-ghost btn-small" type="button">刷新</button>
+          </div>
+
+          <div id="sites-loading" class="loading-state" role="status" aria-live="polite" hidden>
+            <span class="spinner" aria-hidden="true"></span>
+            <span>正在加载站点…</span>
+          </div>
+
+          <div id="sites-error" class="empty-state empty-state-error" role="alert" hidden>
+            <span class="empty-icon" aria-hidden="true">!</span>
+            <p class="empty-title">站点列表加载失败</p>
+            <p id="sites-error-message" class="empty-text"></p>
+            <button id="sites-retry" class="btn btn-ghost btn-small" type="button">重试</button>
+          </div>
+
+          <div id="sites-empty" class="empty-state" hidden>
+            <span class="empty-icon" aria-hidden="true">＋</span>
+            <p class="empty-title">还没有站点</p>
+            <p class="empty-text">在左侧填写站点名称并选择 HTML 或 ZIP 文件，发布第一个站点。</p>
+          </div>
+
+          <ul id="sites-list" class="site-list"></ul>
+        </section>
+
+        <section id="versions-panel" class="panel" aria-labelledby="versions-title" hidden>
+          <div class="section-head">
+            <div>
+              <h2 id="versions-title">版本历史</h2>
+              <p id="versions-site-label" class="section-sub"></p>
+            </div>
+            <button id="delete-site" class="btn btn-danger btn-small" type="button">删除站点</button>
+          </div>
+
+          <div id="versions-loading" class="loading-state" role="status" aria-live="polite" hidden>
+            <span class="spinner" aria-hidden="true"></span>
+            <span>正在加载版本历史…</span>
+          </div>
+
+          <div id="versions-error" class="empty-state empty-state-error" role="alert" hidden>
+            <span class="empty-icon" aria-hidden="true">!</span>
+            <p class="empty-title">版本历史加载失败</p>
+            <p id="versions-error-message" class="empty-text"></p>
+            <button id="versions-retry" class="btn btn-ghost btn-small" type="button">重试</button>
+          </div>
+
+          <p id="versions-empty" class="empty-state" hidden>
+            <span class="empty-icon" aria-hidden="true">∅</span>
+            <span class="empty-title">该站点暂无版本</span>
+          </p>
+
+          <div id="versions-table-wrap" class="table-wrap" hidden>
+            <table class="versions-table">
+              <thead>
+                <tr>
+                  <th scope="col">版本</th>
+                  <th scope="col">入口</th>
+                  <th scope="col">发布时间</th>
+                  <th scope="col">说明</th>
+                  <th scope="col" class="num">文件数</th>
+                  <th scope="col" class="num">大小</th>
+                  <th scope="col">状态</th>
+                  <th scope="col">版本链接</th>
+                  <th scope="col">操作</th>
+                </tr>
+              </thead>
+              <tbody id="versions-body"></tbody>
+            </table>
+          </div>
+        </section>
       </section>
-    </section>
-  </main>
+    </main>
+  </div>
 </body>
 </html>
