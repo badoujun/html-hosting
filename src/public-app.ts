@@ -1,7 +1,13 @@
 import { pipeline } from 'node:stream/promises';
-import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { BlobStore } from './blobs.js';
-import type { ManifestFile, ResolvedVersion, ServiceLogger, SiteService } from './service.js';
+import type {
+  ManifestFile,
+  ResolvedVersion,
+  ServiceLogger,
+  SiteService,
+  SiteSummary,
+} from './service.js';
 
 export type PublicAppOptions = {
   service: SiteService;
@@ -10,7 +16,6 @@ export type PublicAppOptions = {
 };
 
 type RouteTarget =
-  | { kind: 'health' }
   | { kind: 'siteRedirect'; slug: string }
   | { kind: 'versionRedirect'; slug: string; version: number }
   | { kind: 'currentFile'; slug: string; relativePath: string | null }
@@ -50,8 +55,6 @@ function parseVersionSegment(raw: string): number | null {
 }
 
 function parseTarget(rawPath: string): RouteTarget {
-  if (rawPath === '/healthz') return { kind: 'health' };
-
   if (rawPath.startsWith('/s/')) {
     const rest = rawPath.slice(3);
     if (rest.length === 0) return { kind: 'notFound' };
@@ -147,13 +150,132 @@ function notFound(reply: FastifyReply): FastifyReply {
   return reply.code(404).header('Content-Type', 'text/plain; charset=utf-8').send(NOT_FOUND);
 }
 
-export function createPublicApp(options: PublicAppOptions): FastifyInstance {
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => {
+    switch (character) {
+      case '&':
+        return '&amp;';
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '"':
+        return '&quot;';
+      default:
+        return '&#39;';
+    }
+  });
+}
+
+function formatPublishedAt(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).format(date);
+}
+
+export function renderPublicHomepage(sites: SiteSummary[]): string {
+  const sorted = [...sites].sort(
+    (left, right) =>
+      right.publishedAt.localeCompare(left.publishedAt) ||
+      left.slug.localeCompare(right.slug),
+  );
+  const rows = sorted
+    .map(
+      (site) => `<tr>
+  <td><a href="/s/${encodeURIComponent(site.slug)}/" target="_blank" rel="noopener noreferrer">${escapeHtml(site.name)}</a></td>
+  <td><time datetime="${escapeHtml(site.publishedAt)}">${escapeHtml(formatPublishedAt(site.publishedAt))}</time></td>
+</tr>`,
+    )
+    .join('\n');
+  const body =
+    rows.length > 0
+      ? rows
+      : '<tr><td colspan="2" class="empty">暂无站点</td></tr>';
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>站点目录</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #edf0ef;
+      --surface: #fbfcfb;
+      --ink: #15211f;
+      --muted: #586763;
+      --line: #c6d1ce;
+      --accent: #0e665c;
+      --accent-strong: #0a4e46;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+      --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--sans);
+      line-height: 1.5;
+    }
+    main { max-width: 920px; margin: 0 auto; padding: 40px 24px 56px; }
+    header { padding-bottom: 18px; border-bottom: 2px solid var(--ink); }
+    h1 { margin: 0; font-size: 1.9rem; line-height: 1.15; letter-spacing: -0.02em; }
+    .subtitle { margin: 6px 0 0; color: var(--muted); font-family: var(--mono); font-size: 0.8rem; }
+    .table-wrap { margin-top: 20px; background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--ink); overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 14px 16px; text-align: left; border-bottom: 1px solid var(--line); }
+    th { color: var(--muted); font-size: 0.82rem; font-weight: 600; white-space: nowrap; border-bottom-color: var(--line); }
+    tbody tr:last-child td { border-bottom: 0; }
+    tbody tr:hover td { background: #eef6f3; }
+    td:first-child { font-weight: 700; }
+    td:last-child { width: 230px; color: var(--muted); font-family: var(--mono); font-size: 0.82rem; white-space: nowrap; }
+    a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    a:hover { color: var(--accent-strong); }
+    a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .empty { padding: 28px 16px; color: var(--muted); text-align: center; font-weight: 400; }
+    @media (max-width: 560px) {
+      main { padding: 24px 16px 40px; }
+      h1 { font-size: 1.5rem; }
+      th, td { padding: 12px 12px; }
+      td:last-child { width: auto; white-space: normal; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>站点目录</h1>
+      <p class="subtitle">共 ${sorted.length} 个站点，按发布时间倒序</p>
+    </header>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th scope="col">站点名称</th><th scope="col">发布时间</th></tr>
+        </thead>
+        <tbody>
+${body}
+        </tbody>
+      </table>
+    </div>
+  </main>
+</body>
+</html>`;
+}
+
+export function registerPublicRoutes(app: FastifyInstance, options: PublicAppOptions): void {
   const { service, blobs } = options;
   const logger = options.logger ?? console;
-  const app = Fastify({
-    logger: false,
-    exposeHeadRoutes: false,
-  });
 
   const sendFile = async (
     req: FastifyRequest,
@@ -223,13 +345,17 @@ export function createPublicApp(options: PublicAppOptions): FastifyInstance {
     handler: async (req, reply) => {
       try {
         const rawPath = rawPathname(req.url);
+        if (rawPath === '/') {
+          return reply
+            .code(200)
+            .header('Content-Type', 'text/html; charset=utf-8')
+            .header('Cache-Control', 'no-cache')
+            .send(renderPublicHomepage(service.listSites()));
+        }
+
         const target = parseTarget(rawPath);
 
         switch (target.kind) {
-          case 'health':
-            return reply.code(200).header('Content-Type', 'application/json; charset=utf-8').send({
-              status: 'ok',
-            });
           case 'notFound':
             return notFound(reply);
           case 'siteRedirect': {
@@ -282,15 +408,4 @@ export function createPublicApp(options: PublicAppOptions): FastifyInstance {
       }
     },
   });
-
-  app.setNotFoundHandler((_req, reply) => {
-    return reply.code(404).header('Content-Type', 'text/plain; charset=utf-8').send(NOT_FOUND);
-  });
-
-  app.setErrorHandler((error, _req, reply) => {
-    logger.error('unhandled error in public app', error);
-    return reply.code(500).header('Content-Type', 'text/plain; charset=utf-8').send(INTERNAL_ERROR);
-  });
-
-  return app;
 }

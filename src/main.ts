@@ -3,9 +3,8 @@ import { pathToFileURL } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { BlobStore } from './blobs.js';
 import { ensureDataDir, loadConfig } from './config.js';
-import { createControlApp } from './control-app.js';
+import { createApp } from './control-app.js';
 import { openDatabase } from './db.js';
-import { createPublicApp } from './public-app.js';
 import { SiteService } from './service.js';
 import { resolveToken } from './token.js';
 
@@ -21,8 +20,7 @@ export async function main(): Promise<void> {
   }
 
   const db = openDatabase(config.dataDir);
-  let publicApp: FastifyInstance | undefined;
-  let controlApp: FastifyInstance | undefined;
+  let app: FastifyInstance | undefined;
 
   try {
     const blobs = new BlobStore(config.dataDir);
@@ -34,20 +32,10 @@ export async function main(): Promise<void> {
 
     await service.gc();
 
-    publicApp = createPublicApp({ service, blobs });
-    controlApp = await createControlApp({ service, token: resolved.token });
-
-    await publicApp.listen({ host: config.host, port: config.publicPort });
-    try {
-      await controlApp.listen({ host: config.host, port: config.controlPort });
-    } catch (error) {
-      await publicApp.close().catch(() => undefined);
-      publicApp = undefined;
-      throw error;
-    }
+    app = await createApp({ service, blobs, token: resolved.token });
+    await app.listen({ host: config.host, port: config.port });
   } catch (error) {
-    if (controlApp) await controlApp.close().catch(() => undefined);
-    if (publicApp) await publicApp.close().catch(() => undefined);
+    if (app) await app.close().catch(() => undefined);
     db.close();
     throw error;
   }
@@ -59,10 +47,10 @@ export async function main(): Promise<void> {
     console.log(`[shutdown] received ${signal}`);
     let failed = false;
     try {
-      await Promise.all([publicApp.close(), controlApp.close()]);
+      await app.close();
     } catch (error) {
       failed = true;
-      console.error('[shutdown] failed to close servers', error);
+      console.error('[shutdown] failed to close server', error);
     }
     try {
       db.close();

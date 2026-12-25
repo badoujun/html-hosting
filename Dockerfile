@@ -31,7 +31,7 @@ RUN mkdir -p /data && chown node:node /data
 USER node
 
 VOLUME /data
-EXPOSE 8080 8081
+EXPOSE 8081
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:8081/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"

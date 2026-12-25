@@ -5,7 +5,9 @@ import { AppError } from './errors.js';
 import {
   mimeTypeForPath,
   resolveEntry,
+  slugBaseFromName,
   validateMessage,
+  validateName,
   validatePublishFiles,
   validateSlug,
 } from './validate.js';
@@ -13,7 +15,8 @@ import {
 export type InputFile = { path: string; data: Uint8Array };
 
 export type PublishInput = {
-  slug: string;
+  slug?: string;
+  name?: string;
   files: InputFile[];
   entry?: string;
   message?: string;
@@ -21,6 +24,7 @@ export type PublishInput = {
 
 export type PublishResult = {
   slug: string;
+  name: string;
   version: number;
   entry: string;
   url: string;
@@ -32,9 +36,11 @@ export type PublishResult = {
 };
 
 export type SiteSummary = {
+  name: string;
   slug: string;
   currentVersion: number;
   entry: string;
+  publishedAt: string;
   updatedAt: string;
   url: string;
   versionUrl: string;
@@ -53,6 +59,7 @@ export type VersionSummary = {
 
 export type VersionList = {
   slug: string;
+  name: string;
   currentVersion: number;
   versions: VersionSummary[];
 };
@@ -105,6 +112,7 @@ class AsyncMutex {
 type SiteRow = {
   id: number;
   slug: string;
+  name: string;
   updated_at: string;
   current_version_id: number | null;
 };
@@ -150,7 +158,10 @@ export class SiteService {
   }
 
   async publish(input: PublishInput): Promise<PublishResult> {
-    const slug = validateSlug(input.slug);
+    const requestedSlug =
+      input.slug === undefined ? undefined : validateSlug(input.slug);
+    const requestedName =
+      input.name === undefined ? undefined : validateName(input.name);
     const { totalBytes, paths } = validatePublishFiles(input.files);
     const entry = resolveEntry(input.entry, paths);
     const message = validateMessage(input.message);
@@ -175,9 +186,13 @@ export class SiteService {
 
       const now = new Date().toISOString();
       const insertSite = this.db.prepare(
-        'INSERT INTO sites (slug, created_at, updated_at, current_version_id) VALUES (?, ?, ?, NULL)',
+        'INSERT INTO sites (slug, name, created_at, updated_at, current_version_id) VALUES (?, ?, ?, ?, NULL)',
       );
-      const findSite = this.db.prepare('SELECT id FROM sites WHERE slug = ?');
+      const findSite = this.db.prepare('SELECT id, name FROM sites WHERE slug = ?');
+      const findSiteByName = this.db.prepare(
+        'SELECT id, slug, name FROM sites WHERE name = ? ORDER BY id LIMIT 1',
+      );
+      const updateName = this.db.prepare('UPDATE sites SET name = ? WHERE id = ?');
       const nextVersionStmt = this.db.prepare(
         'SELECT COALESCE(MAX(version), 0) + 1 AS nextVersion FROM versions WHERE site_id = ?',
       );
@@ -192,14 +207,49 @@ export class SiteService {
       );
 
       const commit = this.db.transaction(() => {
-        const existing = findSite.get(slug) as { id: number } | undefined;
         let siteId: number;
-        if (existing) {
-          siteId = existing.id;
+        let slug: string;
+        let name: string;
+
+        if (requestedSlug !== undefined) {
+          const existing = findSite.get(requestedSlug) as
+            | { id: number; name: string }
+            | undefined;
+          if (existing) {
+            siteId = existing.id;
+            slug = requestedSlug;
+            name = requestedName ?? existing.name;
+            if (requestedName !== undefined && requestedName !== existing.name) {
+              updateName.run(requestedName, siteId);
+            }
+          } else {
+            if (requestedName === undefined) {
+              throw new AppError('INVALID_INPUT', 'site name is required');
+            }
+            slug = requestedSlug;
+            name = requestedName;
+            const info = insertSite.run(slug, name, now, now);
+            siteId = Number(info.lastInsertRowid);
+          }
         } else {
-          const info = insertSite.run(slug, now, now);
-          siteId = Number(info.lastInsertRowid);
+          if (requestedName === undefined) {
+            throw new AppError('INVALID_INPUT', 'site name is required');
+          }
+          const existingByName = findSiteByName.get(requestedName) as
+            | { id: number; slug: string; name: string }
+            | undefined;
+          if (existingByName) {
+            siteId = existingByName.id;
+            slug = existingByName.slug;
+            name = existingByName.name;
+          } else {
+            name = requestedName;
+            slug = this.generateUniqueSlug(name);
+            const info = insertSite.run(slug, name, now, now);
+            siteId = Number(info.lastInsertRowid);
+          }
         }
+
         const nextRow = nextVersionStmt.get(siteId) as { nextVersion: number };
         const version = nextRow.nextVersion;
         const info = insertVersion.run(
@@ -216,12 +266,13 @@ export class SiteService {
           insertFile.run(versionId, file.path, file.blobHash, file.size, file.contentType);
         }
         updateCurrent.run(versionId, now, siteId);
-        return { version, versionId };
+        return { slug, name, version, versionId };
       });
 
-      const { version } = commit.immediate();
+      const { slug, name, version } = commit.immediate();
       return {
         slug,
+        name,
         version,
         entry,
         url: this.currentUrl(slug),
@@ -237,22 +288,28 @@ export class SiteService {
   listSites(): SiteSummary[] {
     const rows = this.db
       .prepare(
-        `SELECT s.slug AS slug, v.version AS currentVersion, v.entry_path AS entry,
+        `SELECT s.name AS name, s.slug AS slug, v.version AS currentVersion,
+                v.entry_path AS entry,
+                (SELECT MAX(created_at) FROM versions WHERE site_id = s.id) AS publishedAt,
                 s.updated_at AS updatedAt
          FROM sites s
          JOIN versions v ON v.id = s.current_version_id
-         ORDER BY s.updated_at DESC, s.slug ASC`,
+         ORDER BY publishedAt DESC, s.slug ASC`,
       )
       .all() as Array<{
+      name: string;
       slug: string;
       currentVersion: number;
       entry: string;
+      publishedAt: string;
       updatedAt: string;
     }>;
     return rows.map((row) => ({
+      name: row.name,
       slug: row.slug,
       currentVersion: row.currentVersion,
       entry: row.entry,
+      publishedAt: row.publishedAt,
       updatedAt: row.updatedAt,
       url: this.currentUrl(row.slug),
       versionUrl: this.versionUrl(row.slug, row.currentVersion),
@@ -263,14 +320,19 @@ export class SiteService {
     const slug = validateSlug(slugInput);
     const site = this.db
       .prepare(
-        `SELECT s.id AS id, s.current_version_id AS currentVersionId,
+        `SELECT s.id AS id, s.name AS name, s.current_version_id AS currentVersionId,
                 v.version AS currentVersion
          FROM sites s
          LEFT JOIN versions v ON v.id = s.current_version_id
          WHERE s.slug = ?`,
       )
       .get(slug) as
-      | { id: number; currentVersionId: number | null; currentVersion: number | null }
+      | {
+          id: number;
+          name: string;
+          currentVersionId: number | null;
+          currentVersion: number | null;
+        }
       | undefined;
     if (!site) {
       throw new AppError('SITE_NOT_FOUND', `site not found: ${slug}`);
@@ -285,6 +347,7 @@ export class SiteService {
       .all(site.id) as VersionRow[];
     return {
       slug,
+      name: site.name,
       currentVersion: site.currentVersion ?? 0,
       versions: rows.map((row) => ({
         version: row.version,
@@ -358,6 +421,17 @@ export class SiteService {
       .all() as Array<{ blob_hash: string }>;
     const referenced = new Set(rows.map((row) => row.blob_hash));
     await this.blobs.gc(referenced);
+  }
+
+  private generateUniqueSlug(name: string): string {
+    const base = slugBaseFromName(name);
+    const find = this.db.prepare('SELECT 1 AS found FROM sites WHERE slug = ?');
+    for (let n = 1; n < 10000; n += 1) {
+      const suffix = n === 1 ? '' : `-${n}`;
+      const candidate = `${base.slice(0, 63 - suffix.length)}${suffix}`;
+      if (!find.get(candidate)) return candidate;
+    }
+    throw new AppError('INVALID_INPUT', 'could not generate a unique slug for site name');
   }
 
   resolveCurrent(slug: string): ResolvedVersion | null {

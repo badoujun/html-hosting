@@ -2,6 +2,7 @@ import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:
 import { createServer as createNetServer } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { loadConfig } from '../src/config.js';
 import {
   createCopyWithoutAdmin,
   createTempDir,
@@ -37,18 +38,24 @@ function trackHandle(handle: ProcessHandle): ProcessHandle {
   return handle;
 }
 
+describe('single-port config', () => {
+  it('defaults to port 8081 and uses it for the default public base URL', () => {
+    const config = loadConfig({});
+    expect(config.port).toBe(8081);
+    expect(config.publicBaseUrl).toBe('http://localhost:8081');
+  });
+});
+
 describe('token lifecycle', () => {
   it('generates a 0600 token file, reuses it on restart, and honors HOSTING_TOKEN without logging it', async () => {
     const dataDir = trackTemp('html-hosting-token-');
 
-    let [publicPort, controlPort] = await getFreePorts(2);
-    let publicUrl = `http://127.0.0.1:${publicPort}`;
-    let controlUrl = `http://127.0.0.1:${controlPort}`;
+    let [port] = await getFreePorts(1);
+    let baseUrl = `http://127.0.0.1:${port}`;
     let handle = trackHandle(
       launchMain({
-        PUBLIC_PORT: String(publicPort),
-        CONTROL_PORT: String(controlPort),
-        PUBLIC_BASE_URL: publicUrl,
+        PORT: String(port),
+        PUBLIC_BASE_URL: baseUrl,
         DATA_DIR: dataDir,
         HOST: '127.0.0.1',
       }),
@@ -56,14 +63,14 @@ describe('token lifecycle', () => {
     const firstLog = await handle.waitForLog(/\[startup\] MCP\/admin token: (\S+)/);
     const token = firstLog[1];
     expect(token).toBeTruthy();
-    await handle.waitForHttp(`${controlUrl}/healthz`);
+    await handle.waitForHttp(`${baseUrl}/healthz`);
 
     const tokenPath = join(dataDir, 'token');
     expect(existsSync(tokenPath)).toBe(true);
     expect(statSync(tokenPath).mode & 0o777).toBe(0o600);
     expect(readFileSync(tokenPath, 'utf8')).toBe(token);
 
-    let response = await fetch(`${controlUrl}/admin/api/sites`, {
+    let response = await fetch(`${baseUrl}/admin/api/sites`, {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(response.status).toBe(200);
@@ -71,21 +78,19 @@ describe('token lifecycle', () => {
     expect(exit.code).toBe(0);
     handles.splice(handles.indexOf(handle), 1);
 
-    [publicPort, controlPort] = await getFreePorts(2);
-    publicUrl = `http://127.0.0.1:${publicPort}`;
-    controlUrl = `http://127.0.0.1:${controlPort}`;
+    [port] = await getFreePorts(1);
+    baseUrl = `http://127.0.0.1:${port}`;
     handle = trackHandle(
       launchMain({
-        PUBLIC_PORT: String(publicPort),
-        CONTROL_PORT: String(controlPort),
-        PUBLIC_BASE_URL: publicUrl,
+        PORT: String(port),
+        PUBLIC_BASE_URL: baseUrl,
         DATA_DIR: dataDir,
         HOST: '127.0.0.1',
       }),
     );
     const secondLog = await handle.waitForLog(/\[startup\] MCP\/admin token: (\S+)/);
     expect(secondLog[1]).toBe(token);
-    await handle.waitForHttp(`${controlUrl}/healthz`);
+    await handle.waitForHttp(`${baseUrl}/healthz`);
     expect(statSync(tokenPath).mode & 0o777).toBe(0o600);
     exit = await handle.stop();
     expect(exit.code).toBe(0);
@@ -93,30 +98,28 @@ describe('token lifecycle', () => {
 
     const envToken = 'env-token-visible-ascii';
     const before = readFileSync(tokenPath, 'utf8');
-    [publicPort, controlPort] = await getFreePorts(2);
-    publicUrl = `http://127.0.0.1:${publicPort}`;
-    controlUrl = `http://127.0.0.1:${controlPort}`;
+    [port] = await getFreePorts(1);
+    baseUrl = `http://127.0.0.1:${port}`;
     handle = trackHandle(
       launchMain({
         HOSTING_TOKEN: envToken,
-        PUBLIC_PORT: String(publicPort),
-        CONTROL_PORT: String(controlPort),
-        PUBLIC_BASE_URL: publicUrl,
+        PORT: String(port),
+        PUBLIC_BASE_URL: baseUrl,
         DATA_DIR: dataDir,
         HOST: '127.0.0.1',
       }),
     );
-    await handle.waitForHttp(`${controlUrl}/healthz`);
+    await handle.waitForHttp(`${baseUrl}/healthz`);
     expect(handle.getLogs()).toContain('[startup] using HOSTING_TOKEN from environment');
     expect(handle.getLogs()).not.toContain(envToken);
     expect(handle.getLogs()).not.toContain(token);
     expect(readFileSync(tokenPath, 'utf8')).toBe(before);
 
-    response = await fetch(`${controlUrl}/admin/api/sites`, {
+    response = await fetch(`${baseUrl}/admin/api/sites`, {
       headers: { authorization: `Bearer ${envToken}` },
     });
     expect(response.status).toBe(200);
-    response = await fetch(`${controlUrl}/admin/api/sites`, {
+    response = await fetch(`${baseUrl}/admin/api/sites`, {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(response.status).toBe(401);
@@ -125,20 +128,18 @@ describe('token lifecycle', () => {
     handles.splice(handles.indexOf(handle), 1);
 
     const freshDir = trackTemp('html-hosting-env-');
-    [publicPort, controlPort] = await getFreePorts(2);
-    publicUrl = `http://127.0.0.1:${publicPort}`;
-    controlUrl = `http://127.0.0.1:${controlPort}`;
+    [port] = await getFreePorts(1);
+    baseUrl = `http://127.0.0.1:${port}`;
     handle = trackHandle(
       launchMain({
         HOSTING_TOKEN: envToken,
-        PUBLIC_PORT: String(publicPort),
-        CONTROL_PORT: String(controlPort),
-        PUBLIC_BASE_URL: publicUrl,
+        PORT: String(port),
+        PUBLIC_BASE_URL: baseUrl,
         DATA_DIR: freshDir,
         HOST: '127.0.0.1',
       }),
     );
-    await handle.waitForHttp(`${controlUrl}/healthz`);
+    await handle.waitForHttp(`${baseUrl}/healthz`);
     expect(existsSync(join(freshDir, 'token'))).toBe(false);
     exit = await handle.stop();
     expect(exit.code).toBe(0);
@@ -151,21 +152,19 @@ describe('token lifecycle', () => {
     writeFileSync(tokenPath, 'preexisting-token', { mode: 0o644 });
     expect(statSync(tokenPath).mode & 0o777).toBe(0o644);
 
-    const [publicPort, controlPort] = await getFreePorts(2);
+    const [port] = await getFreePorts(1);
+    const baseUrl = `http://127.0.0.1:${port}`;
     const handle = trackHandle(
       launchMain({
-        PUBLIC_PORT: String(publicPort),
-        CONTROL_PORT: String(controlPort),
-        PUBLIC_BASE_URL: `http://127.0.0.1:${publicPort}`,
+        PORT: String(port),
+        PUBLIC_BASE_URL: baseUrl,
         DATA_DIR: dataDir,
         HOST: '127.0.0.1',
       }),
     );
     const log = await handle.waitForLog(/\[startup\] MCP\/admin token: (\S+)/);
     expect(log[1]).toBe('preexisting-token');
-    await handle.waitForHttp(
-      `http://127.0.0.1:${controlPort}/healthz`,
-    );
+    await handle.waitForHttp(`${baseUrl}/healthz`);
     expect(statSync(tokenPath).mode & 0o777).toBe(0o600);
     const exit = await handle.stop();
     expect(exit.code).toBe(0);
@@ -174,24 +173,22 @@ describe('token lifecycle', () => {
 });
 
 describe('startup failure paths', () => {
-  it('exits non-zero for invalid ports, base URL and token', async () => {
+  it('exits non-zero for invalid port, base URL and token', async () => {
     const dataDir = trackTemp('html-hosting-fail-');
-    const [p1, p2] = await getFreePorts(2);
+    const [port] = await getFreePorts(1);
     const cases: Array<{ name: string; env: Record<string, string> }> = [
       {
-        name: 'same ports',
+        name: 'port out of range',
         env: {
-          PUBLIC_PORT: String(p1),
-          CONTROL_PORT: String(p1),
+          PORT: '70000',
           DATA_DIR: dataDir,
           HOSTING_TOKEN: 't',
         },
       },
       {
-        name: 'port out of range',
+        name: 'non-numeric port',
         env: {
-          PUBLIC_PORT: '70000',
-          CONTROL_PORT: String(p2),
+          PORT: 'abc',
           DATA_DIR: dataDir,
           HOSTING_TOKEN: 't',
         },
@@ -199,9 +196,8 @@ describe('startup failure paths', () => {
       {
         name: 'base url with path',
         env: {
-          PUBLIC_PORT: String(p1),
-          CONTROL_PORT: String(p2),
-          PUBLIC_BASE_URL: `http://127.0.0.1:${p1}/path`,
+          PORT: String(port),
+          PUBLIC_BASE_URL: `http://127.0.0.1:${port}/path`,
           DATA_DIR: dataDir,
           HOSTING_TOKEN: 't',
         },
@@ -209,8 +205,7 @@ describe('startup failure paths', () => {
       {
         name: 'token with whitespace',
         env: {
-          PUBLIC_PORT: String(p1),
-          CONTROL_PORT: String(p2),
+          PORT: String(port),
           DATA_DIR: dataDir,
           HOSTING_TOKEN: 'bad token',
         },
@@ -218,8 +213,7 @@ describe('startup failure paths', () => {
       {
         name: 'empty token',
         env: {
-          PUBLIC_PORT: String(p1),
-          CONTROL_PORT: String(p2),
+          PORT: String(port),
           DATA_DIR: dataDir,
           HOSTING_TOKEN: '',
         },
@@ -230,21 +224,19 @@ describe('startup failure paths', () => {
       const result = await runStartupFailure(testCase.env);
       expect(result.code, testCase.name).not.toBe(0);
       expect(result.logs, testCase.name).toContain('[startup] failed:');
-      expect(await isPortFree(p1), testCase.name).toBe(true);
-      expect(await isPortFree(p2), testCase.name).toBe(true);
+      expect(await isPortFree(port), testCase.name).toBe(true);
     }
   });
 
   it('exits non-zero without listeners when public/admin is missing', async () => {
     const root = createCopyWithoutAdmin();
     tempDirs.push(root);
-    const [publicPort, controlPort] = await getFreePorts(2);
+    const [port] = await getFreePorts(1);
     const result = await runStartupFailure(
       {
         HOSTING_TOKEN: 'missing-admin-token',
-        PUBLIC_PORT: String(publicPort),
-        CONTROL_PORT: String(controlPort),
-        PUBLIC_BASE_URL: `http://127.0.0.1:${publicPort}`,
+        PORT: String(port),
+        PUBLIC_BASE_URL: `http://127.0.0.1:${port}`,
         DATA_DIR: join(root, 'data'),
       },
       { cwd: root, mainPath: join(root, 'src', 'main.ts') },
@@ -252,34 +244,32 @@ describe('startup failure paths', () => {
     expect(result.code).not.toBe(0);
     expect(result.logs).toContain('missing admin asset');
     expect(result.logs).toContain(join(root, 'public', 'admin', 'index.html'));
-    expect(await isPortFree(publicPort)).toBe(true);
-    expect(await isPortFree(controlPort)).toBe(true);
+    expect(await isPortFree(port)).toBe(true);
   });
 
-  it('closes the public listener when the control port cannot bind', async () => {
+  it('exits non-zero when the port cannot bind', async () => {
     const dataDir = trackTemp('html-hosting-bind-fail-');
-    const [publicPort, controlPort] = await getFreePorts(2);
+    const [port] = await getFreePorts(1);
     const blocker = createNetServer();
     const listening = Promise.withResolvers<void>();
     blocker.once('error', (error) => listening.reject(error));
-    blocker.listen(controlPort, '127.0.0.1', () => listening.resolve());
+    blocker.listen(port, '127.0.0.1', () => listening.resolve());
     await listening.promise;
 
     try {
       const result = await runStartupFailure({
         HOSTING_TOKEN: 't',
-        PUBLIC_PORT: String(publicPort),
-        CONTROL_PORT: String(controlPort),
-        PUBLIC_BASE_URL: `http://127.0.0.1:${publicPort}`,
+        PORT: String(port),
+        PUBLIC_BASE_URL: `http://127.0.0.1:${port}`,
         DATA_DIR: dataDir,
       });
       expect(result.code).not.toBe(0);
       expect(result.logs).toContain('[startup] failed:');
-      expect(await isPortFree(publicPort)).toBe(true);
     } finally {
       const closed = Promise.withResolvers<void>();
       blocker.close(() => closed.resolve());
       await closed.promise;
     }
+    expect(await isPortFree(port)).toBe(true);
   });
 });

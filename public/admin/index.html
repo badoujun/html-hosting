@@ -37,28 +37,30 @@
           <button id="connect-submit" class="btn btn-primary" type="submit">连接</button>
         </form>
         <p id="connect-error" class="error" role="alert" hidden></p>
-        <p class="hint">Token 只保存在当前页面的内存中，刷新或关闭页面后需要重新输入。</p>
+        <p class="hint">Token 会缓存在当前浏览器标签页的 sessionStorage 中，刷新后自动连接；关闭标签页后需重新输入。</p>
       </section>
 
       <section id="publish-panel" class="panel publish-panel" aria-labelledby="publish-title" hidden>
-        <h2 id="publish-title">发布新版本</h2>
+        <div class="section-head">
+          <h2 id="publish-title">发布站点</h2>
+          <button id="new-site" class="btn btn-quiet btn-small" type="button">新建站点</button>
+        </div>
+        <p id="publish-target" class="hint"></p>
         <form id="publish-form" novalidate>
-          <label for="slug-input">站点 slug</label>
+          <label for="name-input">站点名称</label>
           <input
-            id="slug-input"
-            name="slug"
+            id="name-input"
+            name="name"
             type="text"
-            placeholder="my-site"
-            pattern="[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+            placeholder="例如：产品文档"
+            maxlength="100"
             autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
             required
           >
 
           <label for="file-input">站点文件（.html / .htm / .zip）</label>
           <input id="file-input" name="file" type="file" accept=".html,.htm,.zip" required>
-          <p class="hint">单 HTML 会固定发布为 index.html；ZIP 请把 index.html 和资源放在压缩包根目录，不会自动剥离外层文件夹。</p>
+          <p class="hint">slug 会根据站点名称自动生成。单 HTML 会固定发布为 index.html；ZIP 请把 index.html 和资源放在压缩包根目录，不会自动剥离外层文件夹。</p>
 
           <label for="entry-input">入口文件（可选）</label>
           <input

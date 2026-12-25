@@ -5,8 +5,7 @@ import { join } from 'node:path';
 
 export type Config = {
   host: string;
-  publicPort: number;
-  controlPort: number;
+  port: number;
   dataDir: string;
   publicBaseUrl: string;
   hostingToken?: string;
@@ -57,17 +56,13 @@ function parsePublicBaseUrl(raw: string): string {
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const host = env.HOST && env.HOST.length > 0 ? env.HOST : '0.0.0.0';
-  const publicPort = parsePort('PUBLIC_PORT', env.PUBLIC_PORT, 8080);
-  const controlPort = parsePort('CONTROL_PORT', env.CONTROL_PORT, 8081);
-  if (publicPort === controlPort) {
-    throw new Error('PUBLIC_PORT and CONTROL_PORT must be different');
-  }
+  const port = parsePort('PORT', env.PORT, 8081);
 
   const dataDir = env.DATA_DIR && env.DATA_DIR.length > 0 ? env.DATA_DIR : './data';
   const publicBaseUrl = parsePublicBaseUrl(
     env.PUBLIC_BASE_URL && env.PUBLIC_BASE_URL.length > 0
       ? env.PUBLIC_BASE_URL
-      : `http://localhost:${publicPort}`,
+      : `http://localhost:${port}`,
   );
 
   let hostingToken: string | undefined;
@@ -78,7 +73,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     hostingToken = env.HOSTING_TOKEN;
   }
 
-  return { host, publicPort, controlPort, dataDir, publicBaseUrl, hostingToken };
+  return { host, port, dataDir, publicBaseUrl, hostingToken };
 }
 
 export async function ensureDataDir(dataDir: string): Promise<void> {

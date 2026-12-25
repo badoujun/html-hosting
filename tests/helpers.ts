@@ -10,9 +10,8 @@ import { createRequire } from 'node:module';
 import type { FastifyInstance } from 'fastify';
 import { BlobStore } from '../src/blobs.js';
 import { ensureDataDir, loadConfig } from '../src/config.js';
-import { createControlApp } from '../src/control-app.js';
+import { createApp } from '../src/control-app.js';
 import { openDatabase, type Db } from '../src/db.js';
-import { createPublicApp } from '../src/public-app.js';
 import { SiteService } from '../src/service.js';
 import { resolveToken } from '../src/token.js';
 
@@ -33,16 +32,13 @@ const yazl = require('yazl') as {
 
 export type TestStack = {
   dataDir: string;
-  publicPort: number;
-  controlPort: number;
-  publicUrl: string;
-  controlUrl: string;
+  port: number;
+  baseUrl: string;
   token: string;
   db: Db;
   blobs: BlobStore;
   service: SiteService;
-  publicApp: FastifyInstance;
-  controlApp: FastifyInstance;
+  app: FastifyInstance;
   errors: string[];
   close(): Promise<void>;
 };
@@ -78,16 +74,14 @@ export async function getFreePorts(count: number): Promise<number[]> {
 
 export async function startStack(options: { token?: string; dataDir?: string } = {}): Promise<TestStack> {
   const dataDir = options.dataDir ?? mkdtempSync(join(tmpdir(), 'html-hosting-test-'));
-  const [publicPort, controlPort] = await getFreePorts(2);
+  const [port] = await getFreePorts(1);
   const token = options.token ?? 'test-token';
-  const publicUrl = `http://127.0.0.1:${publicPort}`;
-  const controlUrl = `http://127.0.0.1:${controlPort}`;
+  const baseUrl = `http://127.0.0.1:${port}`;
 
   const config = loadConfig({
     HOST: '127.0.0.1',
-    PUBLIC_PORT: String(publicPort),
-    CONTROL_PORT: String(controlPort),
-    PUBLIC_BASE_URL: publicUrl,
+    PORT: String(port),
+    PUBLIC_BASE_URL: baseUrl,
     DATA_DIR: dataDir,
     HOSTING_TOKEN: token,
   });
@@ -108,19 +102,18 @@ export async function startStack(options: { token?: string; dataDir?: string } =
     logger,
   });
   await service.gc();
-  const publicApp = createPublicApp({ service, blobs, logger });
-  const controlApp = await createControlApp({
+  const app = await createApp({
     service,
+    blobs,
     token: resolved.token,
     logger,
     version: '1.0.0',
   });
 
-  await publicApp.listen({ host: '127.0.0.1', port: publicPort });
   try {
-    await controlApp.listen({ host: '127.0.0.1', port: controlPort });
+    await app.listen({ host: '127.0.0.1', port });
   } catch (error) {
-    await publicApp.close().catch(() => undefined);
+    await app.close().catch(() => undefined);
     db.close();
     rmSync(dataDir, { recursive: true, force: true });
     throw error;
@@ -128,19 +121,16 @@ export async function startStack(options: { token?: string; dataDir?: string } =
 
   const stack: TestStack = {
     dataDir,
-    publicPort,
-    controlPort,
-    publicUrl,
-    controlUrl,
+    port,
+    baseUrl,
     token,
     db,
     blobs,
     service,
-    publicApp,
-    controlApp,
+    app,
     errors,
     close: async () => {
-      await Promise.allSettled([publicApp.close(), controlApp.close()]);
+      await app.close().catch(() => undefined);
       try {
         db.close();
       } catch {
@@ -297,10 +287,9 @@ export async function mcpTool(
   };
 }
 
-export async function uploadFile(
-  controlUrl: string,
+async function uploadTo(
+  url: string,
   token: string | null,
-  slug: string,
   filename: string,
   content: Buffer | string,
   fields: Record<string, string> = {},
@@ -313,11 +302,44 @@ export async function uploadFile(
   }
   const headers: Record<string, string> = {};
   if (token !== null) headers.authorization = `Bearer ${token}`;
-  return fetch(`${controlUrl}/admin/api/sites/${encodeURIComponent(slug)}/publish`, {
+  return fetch(url, {
     method: 'POST',
     headers,
     body: form,
   });
+}
+
+export async function uploadFile(
+  controlUrl: string,
+  token: string | null,
+  slug: string,
+  filename: string,
+  content: Buffer | string,
+  fields: Record<string, string> = {},
+): Promise<Response> {
+  return uploadTo(
+    `${controlUrl}/admin/api/sites/${encodeURIComponent(slug)}/publish`,
+    token,
+    filename,
+    content,
+    fields,
+  );
+}
+
+export async function uploadNewFile(
+  controlUrl: string,
+  token: string | null,
+  filename: string,
+  content: Buffer | string,
+  fields: Record<string, string> = {},
+): Promise<Response> {
+  return uploadTo(
+    `${controlUrl}/admin/api/sites/publish`,
+    token,
+    filename,
+    content,
+    fields,
+  );
 }
 
 export type ProcessHandle = {
@@ -333,6 +355,7 @@ function processEnv(overrides: Record<string, string | undefined>): NodeJS.Proce
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const key of [
     'HOSTING_TOKEN',
+    'PORT',
     'PUBLIC_PORT',
     'CONTROL_PORT',
     'PUBLIC_BASE_URL',

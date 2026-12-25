@@ -381,16 +381,28 @@ input:focus-visible {
   background: var(--accent-soft);
 }
 
-.site-slug {
-  font-family: var(--mono);
-  font-size: 0.92rem;
+.site-name {
+  font-size: 1rem;
   font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.site-slug {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  overflow-wrap: anywhere;
 }
 
 .site-meta,
 .site-updated {
   color: var(--muted);
   font-size: 0.78rem;
+}
+
+#publish-target {
+  margin: 0 0 8px;
 }
 
 .site-link {

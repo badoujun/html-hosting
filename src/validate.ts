@@ -5,6 +5,7 @@ export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_VERSION_BYTES = 25 * 1024 * 1024;
 export const MAX_REQUEST_BYTES = 48 * 1024 * 1024;
 export const MAX_MESSAGE_CHARS = 500;
+export const MAX_NAME_CHARS = 100;
 
 export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -15,6 +16,38 @@ export function validateSlug(slug: unknown): string {
     throw new AppError('INVALID_SLUG', 'slug must match ^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$');
   }
   return slug;
+}
+
+export function validateName(name: unknown): string {
+  if (typeof name !== 'string') {
+    throw new AppError('INVALID_INPUT', 'site name is required');
+  }
+  const trimmed = name.trim();
+  if (trimmed.length === 0) {
+    throw new AppError('INVALID_INPUT', 'site name is required');
+  }
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code === 0 || code < 0x20 || code === 0x7f) {
+      throw new AppError('INVALID_INPUT', 'site name must not contain control characters');
+    }
+  }
+  if ([...trimmed].length > MAX_NAME_CHARS) {
+    throw new AppError('INVALID_INPUT', `site name must be at most ${MAX_NAME_CHARS} characters`);
+  }
+  return trimmed;
+}
+
+export function slugBaseFromName(name: string): string {
+  const base = name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+    .replace(/-+$/g, '');
+  return base.length > 0 ? base : 'site';
 }
 
 export function validatePath(path: unknown): string {

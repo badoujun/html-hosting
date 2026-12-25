@@ -2,14 +2,17 @@ import multipart from '@fastify/multipart';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { loadAdminAssets, registerAdminRoutes, type AdminAssets } from './admin.js';
+import type { BlobStore } from './blobs.js';
 import { AppError, errorBody, isAppError } from './errors.js';
 import { createMcpServer, readPackageVersion } from './mcp.js';
+import { registerPublicRoutes } from './public-app.js';
 import type { ServiceLogger, SiteService } from './service.js';
 import { isAuthorizedHeader } from './token.js';
 import { MAX_REQUEST_BYTES, MAX_VERSION_BYTES } from './validate.js';
 
-export type ControlAppOptions = {
+export type AppOptions = {
   service: SiteService;
+  blobs: BlobStore;
   token: string;
   logger?: ServiceLogger;
   version?: string;
@@ -18,8 +21,8 @@ export type ControlAppOptions = {
 
 const UNAUTHORIZED_MESSAGE = 'missing or invalid bearer token';
 
-export async function createControlApp(options: ControlAppOptions): Promise<FastifyInstance> {
-  const { service, token } = options;
+export async function createApp(options: AppOptions): Promise<FastifyInstance> {
+  const { service, blobs, token } = options;
   const logger = options.logger ?? console;
   const version = options.version ?? readPackageVersion();
   const assets = options.adminAssets ?? (await loadAdminAssets());
@@ -115,6 +118,8 @@ export async function createControlApp(options: ControlAppOptions): Promise<Fast
         .send('Method Not Allowed');
     },
   });
+
+  registerPublicRoutes(app, { service, blobs, logger });
 
   app.setNotFoundHandler((req, reply) => {
     const path = req.url.split('?')[0] ?? '';

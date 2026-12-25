@@ -54,7 +54,8 @@ const fileSchema = z.object({
 });
 
 const publishSchema = z.object({
-  slug: z.string(),
+  name: z.string().optional(),
+  slug: z.string().optional(),
   files: z.array(fileSchema).optional(),
   html: z.string().optional(),
   entry: z.string().optional(),
@@ -87,7 +88,7 @@ export function createMcpServer(
     'publish_site',
     {
       description:
-        'Publish a new immutable version of a static site. Use `html` for a single HTML page, or `files` for a multi-file site. For binary files in `files`, set encoding to "base64" (default is "utf8"). The entry must be a root-level .html or .htm file present in the upload (default "index.html"). Limits: 200 files, 10 MiB per file, 25 MiB per version, message up to 500 characters. Publishing to the same slug creates the next version and makes it current.',
+        'Publish a new immutable version of a static site. Provide `name` for the site display name; `slug` is optional and auto-generated from the name when omitted. Use `html` for a single HTML page, or `files` for a multi-file site. For binary files in `files`, set encoding to "base64" (default is "utf8"). The entry must be a root-level .html or .htm file present in the upload (default "index.html"). Limits: 200 files, 10 MiB per file, 25 MiB per version, message up to 500 characters. Publishing with an existing slug creates the next version and makes it current.',
       inputSchema: publishSchema,
     },
     async (args) => {
@@ -119,6 +120,7 @@ export function createMcpServer(
 
         const result = await service.publish({
           slug: args.slug,
+          name: args.name,
           files,
           entry,
           message: args.message,
@@ -133,7 +135,8 @@ export function createMcpServer(
   server.registerTool(
     'list_sites',
     {
-      description: 'List all published sites with their current version and public URLs.',
+      description:
+        'List all published sites with their names, current versions, publish times and public URLs.',
       inputSchema: listSitesSchema,
     },
     async () => {
@@ -149,7 +152,7 @@ export function createMcpServer(
     'list_versions',
     {
       description:
-        'List all immutable versions of a site in descending order, including which version is current.',
+        'List all immutable versions of a site in descending order, including the site name and which version is current.',
       inputSchema: listVersionsSchema,
     },
     async (args) => {

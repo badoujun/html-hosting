@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BlobStore } from '../src/blobs.js';
 import { openDatabase, type Db } from '../src/db.js';
@@ -19,7 +20,7 @@ function makeService(): Fixture {
   const service = new SiteService({
     db,
     blobs,
-    publicBaseUrl: 'http://localhost:8080',
+    publicBaseUrl: 'http://localhost:8081',
     logger: { error: () => undefined },
   });
   const fixture = { dir, db, service };
@@ -97,6 +98,25 @@ describe('SiteService validation', () => {
           ],
         }),
       'INVALID_PATH',
+    );
+    expect(service.listSites()).toEqual([]);
+  });
+
+  it('validates site names', async () => {
+    const { service } = makeService();
+    const files = [{ path: 'index.html', data: bytes('x') }];
+    await expectAppError(() => service.publish({ files }), 'INVALID_INPUT');
+    await expectAppError(
+      () => service.publish({ name: '   ', files }),
+      'INVALID_INPUT',
+    );
+    await expectAppError(
+      () => service.publish({ name: 'n'.repeat(101), files }),
+      'INVALID_INPUT',
+    );
+    await expectAppError(
+      () => service.publish({ name: 'bad\u0000name', files }),
+      'INVALID_INPUT',
     );
     expect(service.listSites()).toEqual([]);
   });
@@ -182,23 +202,25 @@ describe('SiteService version semantics', () => {
   it('publishes versions, rolls back without deleting history, and deletes sites', async () => {
     const { service } = makeService();
     const first = await service.publish({
-      slug: 'demo',
+      name: 'Demo Site',
       files: [{ path: 'index.html', data: bytes('<h1>v1</h1>') }],
       message: '  first  ',
     });
     expect(first).toMatchObject({
-      slug: 'demo',
+      slug: 'demo-site',
+      name: 'Demo Site',
       version: 1,
       entry: 'index.html',
       fileCount: 1,
       totalBytes: Buffer.byteLength('<h1>v1</h1>'),
       message: 'first',
-      url: 'http://localhost:8080/s/demo/',
-      versionUrl: 'http://localhost:8080/v/demo/1/',
+      url: 'http://localhost:8081/s/demo-site/',
+      versionUrl: 'http://localhost:8081/v/demo-site/1/',
     });
 
     const second = await service.publish({
-      slug: 'demo',
+      slug: 'demo-site',
+      name: 'Renamed Demo',
       files: [
         { path: 'index.html', data: bytes('<h1>v2</h1>') },
         { path: 'assets/app.css', data: bytes('body{}') },
@@ -206,48 +228,105 @@ describe('SiteService version semantics', () => {
       entry: 'index.html',
     });
     expect(second.version).toBe(2);
+    expect(second.name).toBe('Renamed Demo');
     expect(second.fileCount).toBe(2);
     expect(second.message).toBeNull();
 
     expect(service.listSites()).toHaveLength(1);
-    expect(service.listSites()[0]).toMatchObject({ slug: 'demo', currentVersion: 2 });
-    expect(service.listVersions('demo').versions.map((v) => [v.version, v.current])).toEqual([
+    const site = service.listSites()[0];
+    expect(site).toMatchObject({
+      name: 'Renamed Demo',
+      slug: 'demo-site',
+      currentVersion: 2,
+    });
+    expect(site!.publishedAt).toBe(second.createdAt);
+    expect(service.listVersions('demo-site')).toMatchObject({
+      slug: 'demo-site',
+      name: 'Renamed Demo',
+      currentVersion: 2,
+    });
+    expect(
+      service.listVersions('demo-site').versions.map((v) => [v.version, v.current]),
+    ).toEqual([
       [2, true],
       [1, false],
     ]);
 
-    const v1 = service.resolveVersion('demo', 1);
-    const v2 = service.resolveVersion('demo', 2);
+    const v1 = service.resolveVersion('demo-site', 1);
+    const v2 = service.resolveVersion('demo-site', 2);
     expect(v1?.version).toBe(1);
     expect(v2?.version).toBe(2);
     expect(service.findFile(v2!.versionId, 'assets/app.css')?.contentType).toBe(
       'text/css; charset=utf-8',
     );
 
-    const rolledBack = await service.rollback('demo', 1);
+    const rolledBack = await service.rollback('demo-site', 1);
     expect(rolledBack).toEqual({
-      slug: 'demo',
+      slug: 'demo-site',
       currentVersion: 1,
-      url: 'http://localhost:8080/s/demo/',
+      url: 'http://localhost:8081/s/demo-site/',
     });
-    expect(service.resolveCurrent('demo')?.version).toBe(1);
-    expect(service.listVersions('demo').versions).toHaveLength(2);
-    expect(service.listVersions('demo').currentVersion).toBe(1);
+    expect(service.resolveCurrent('demo-site')?.version).toBe(1);
+    expect(service.listVersions('demo-site').versions).toHaveLength(2);
+    expect(service.listVersions('demo-site').currentVersion).toBe(1);
+    expect(service.listSites()[0]?.publishedAt).toBe(second.createdAt);
 
-    await service.deleteSite('demo');
+    await service.deleteSite('demo-site');
     expect(service.listSites()).toEqual([]);
-    expect(service.resolveCurrent('demo')).toBeNull();
-    expect(service.resolveVersion('demo', 1)).toBeNull();
-    expect(service.resolveVersion('demo', 2)).toBeNull();
+    expect(service.resolveCurrent('demo-site')).toBeNull();
+    expect(service.resolveVersion('demo-site', 1)).toBeNull();
+    expect(service.resolveVersion('demo-site', 2)).toBeNull();
 
-    await expectAppError(() => service.listVersions('demo'), 'SITE_NOT_FOUND');
-    await expectAppError(() => service.rollback('demo', 1), 'SITE_NOT_FOUND');
-    await expectAppError(() => service.deleteSite('demo'), 'SITE_NOT_FOUND');
+    await expectAppError(() => service.listVersions('demo-site'), 'SITE_NOT_FOUND');
+    await expectAppError(() => service.rollback('demo-site', 1), 'SITE_NOT_FOUND');
+    await expectAppError(() => service.deleteSite('demo-site'), 'SITE_NOT_FOUND');
+  });
+
+  it('auto-generates unique slugs from names and keeps names primary', async () => {
+    const { service } = makeService();
+    const first = await service.publish({
+      name: 'My Site',
+      files: [{ path: 'index.html', data: bytes('one') }],
+    });
+    await sleep(5);
+    const second = await service.publish({
+      name: 'My-Site',
+      files: [{ path: 'index.html', data: bytes('two') }],
+    });
+    await sleep(5);
+    const chinese = await service.publish({
+      name: '测试站点',
+      files: [{ path: 'index.html', data: bytes('三') }],
+    });
+    await sleep(5);
+    const chineseTwo = await service.publish({
+      name: '另一个站点',
+      files: [{ path: 'index.html', data: bytes('四') }],
+    });
+    await sleep(5);
+    const updated = await service.publish({
+      name: 'My Site',
+      files: [{ path: 'index.html', data: bytes('one v2') }],
+    });
+    expect(first.slug).toBe('my-site');
+    expect(second.slug).toBe('my-site-2');
+    expect(chinese.slug).toBe('site');
+    expect(chineseTwo.slug).toBe('site-2');
+    expect(updated.slug).toBe('my-site');
+    expect(updated.version).toBe(2);
+    expect(service.listVersions('my-site').versions).toHaveLength(2);
+    expect(service.listSites().map((site) => [site.name, site.slug])).toEqual([
+      ['My Site', 'my-site'],
+      ['另一个站点', 'site-2'],
+      ['测试站点', 'site'],
+      ['My-Site', 'my-site-2'],
+    ]);
   });
 
   it('reports invalid rollback inputs and missing versions', async () => {
     const { service } = makeService();
     await service.publish({
+      name: 'Demo',
       slug: 'demo',
       files: [{ path: 'index.html', data: bytes('x') }],
     });

@@ -1,6 +1,8 @@
 (() => {
   'use strict';
 
+  const TOKEN_STORAGE_KEY = 'html-hosting-admin-token';
+
   const els = {
     connectForm: document.getElementById('connect-form'),
     tokenInput: document.getElementById('token-input'),
@@ -8,8 +10,11 @@
     connectError: document.getElementById('connect-error'),
     connectionPill: document.getElementById('connection-pill'),
     publishPanel: document.getElementById('publish-panel'),
+    publishTitle: document.getElementById('publish-title'),
+    publishTarget: document.getElementById('publish-target'),
+    newSite: document.getElementById('new-site'),
     publishForm: document.getElementById('publish-form'),
-    slugInput: document.getElementById('slug-input'),
+    nameInput: document.getElementById('name-input'),
     fileInput: document.getElementById('file-input'),
     entryInput: document.getElementById('entry-input'),
     messageInput: document.getElementById('message-input'),
@@ -41,6 +46,30 @@
       this.name = 'ApiError';
       this.status = status;
       this.code = code;
+    }
+  }
+
+  function readStoredToken() {
+    try {
+      return sessionStorage.getItem(TOKEN_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  }
+
+  function storeToken(value) {
+    try {
+      sessionStorage.setItem(TOKEN_STORAGE_KEY, value);
+    } catch {
+      // Storage may be unavailable; keep the in-memory token for this page.
+    }
+  }
+
+  function clearStoredToken() {
+    try {
+      sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    } catch {
+      // Ignore storage failures.
     }
   }
 
@@ -85,6 +114,46 @@
     els.status.hidden = true;
   }
 
+  function selectedSite() {
+    return sites.find((site) => site.slug === selectedSlug) || null;
+  }
+
+  function updatePublishMode() {
+    const site = selectedSite();
+    if (selectedSlug !== null) {
+      els.publishTitle.textContent = '发布新版本';
+      els.publishTarget.textContent = site
+        ? `目标站点：${site.name}（slug：${site.slug}）`
+        : `目标站点：${selectedSlug}`;
+      els.publishSubmit.textContent = '发布新版本';
+    } else {
+      els.publishTitle.textContent = '发布站点';
+      els.publishTarget.textContent = '已有名称会发布新版本；新名称会创建站点并自动生成 slug。';
+      els.publishSubmit.textContent = '发布';
+    }
+  }
+
+  function resetPublishForm() {
+    els.nameInput.value = '';
+    els.fileInput.value = '';
+    els.entryInput.value = '';
+    els.messageInput.value = '';
+  }
+
+  function resetToNewSite() {
+    selectedSlug = null;
+    resetPublishForm();
+    els.versionsPanel.hidden = true;
+    els.versionsBody.replaceChildren();
+    els.versionsEmpty.hidden = true;
+    els.versionsSiteLabel.textContent = '';
+    els.resultPanel.hidden = true;
+    hideStatus();
+    updatePublishMode();
+    renderSites();
+    els.nameInput.focus();
+  }
+
   function setConnected(value) {
     els.workspace.hidden = !value;
     els.publishPanel.hidden = !value;
@@ -105,12 +174,15 @@
       els.resultUrl.textContent = '';
       els.resultVersionUrl.removeAttribute('href');
       els.resultVersionUrl.textContent = '';
+      resetPublishForm();
+      updatePublishMode();
       hideStatus();
     }
   }
 
   function handleUnauthorized() {
     token = '';
+    clearStoredToken();
     setConnected(false);
     els.tokenInput.value = '';
     showConnectError('认证失败（401）：Token 无效或已失效，请重新输入。');
@@ -150,6 +222,7 @@
     els.sitesList.replaceChildren();
     if (sites.length === 0) {
       els.sitesEmpty.hidden = false;
+      updatePublishMode();
       return;
     }
     els.sitesEmpty.hidden = true;
@@ -163,19 +236,19 @@
       selectButton.className = 'site-select';
       selectButton.setAttribute('aria-pressed', site.slug === selectedSlug ? 'true' : 'false');
 
+      const name = document.createElement('span');
+      name.className = 'site-name';
+      name.textContent = site.name || site.slug;
+
       const slug = document.createElement('span');
       slug.className = 'site-slug';
-      slug.textContent = site.slug;
+      slug.textContent = `slug：${site.slug}`;
 
       const meta = document.createElement('span');
       meta.className = 'site-meta';
-      meta.textContent = `当前版本 v${site.currentVersion}　入口 ${site.entry}`;
+      meta.textContent = `当前版本 v${site.currentVersion}　发布时间 ${formatTime(site.publishedAt)}`;
 
-      const updated = document.createElement('span');
-      updated.className = 'site-updated';
-      updated.textContent = `更新于 ${formatTime(site.updatedAt)}`;
-
-      selectButton.append(slug, meta, updated);
+      selectButton.append(name, slug, meta);
       selectButton.addEventListener('click', () => {
         void selectSite(site.slug);
       });
@@ -184,9 +257,9 @@
       openLink.className = 'site-link';
       openLink.href = site.url;
       openLink.target = '_blank';
-      openLink.rel = 'noopener';
+      openLink.rel = 'noopener noreferrer';
       openLink.textContent = '打开';
-      openLink.setAttribute('aria-label', `打开站点 ${site.slug} 的公开页面`);
+      openLink.setAttribute('aria-label', `打开站点 ${site.name || site.slug} 的公开页面`);
 
       item.append(selectButton, openLink);
       els.sitesList.append(item);
@@ -209,8 +282,10 @@
   }
 
   function renderVersions(slug, data) {
+    const site = selectedSite();
+    const siteName = data.name || (site && site.name) || slug;
     els.versionsPanel.hidden = false;
-    els.versionsSiteLabel.textContent = `站点 ${slug}　当前版本 v${data.currentVersion}`;
+    els.versionsSiteLabel.textContent = `站点 ${siteName}（${slug}）　当前版本 v${data.currentVersion}`;
     els.versionsBody.replaceChildren();
     const versions = Array.isArray(data.versions) ? data.versions : [];
     if (versions.length === 0) {
@@ -261,9 +336,9 @@
       link.className = 'version-link';
       link.href = version.url;
       link.target = '_blank';
-      link.rel = 'noopener';
+      link.rel = 'noopener noreferrer';
       link.textContent = '打开版本';
-      link.setAttribute('aria-label', `打开 ${slug} 的版本 v${version.version}`);
+      link.setAttribute('aria-label', `打开 ${siteName} 的版本 v${version.version}`);
       linkCell.append(link);
 
       const actionCell = document.createElement('td');
@@ -275,7 +350,7 @@
       if (version.current) {
         rollbackButton.title = '当前版本无需回滚';
       } else {
-        rollbackButton.setAttribute('aria-label', `回滚到 ${slug} 的版本 v${version.version}`);
+        rollbackButton.setAttribute('aria-label', `回滚到 ${siteName} 的版本 v${version.version}`);
         rollbackButton.addEventListener('click', () => {
           void rollbackTo(slug, version.version);
         });
@@ -299,10 +374,12 @@
 
   async function selectSite(slug) {
     selectedSlug = slug;
+    const site = selectedSite();
+    if (site) els.nameInput.value = site.name;
+    updatePublishMode();
     renderSites();
-    els.slugInput.value = slug;
     els.versionsPanel.hidden = false;
-    els.versionsSiteLabel.textContent = `站点 ${slug}`;
+    els.versionsSiteLabel.textContent = `站点 ${site ? site.name : slug}`;
     els.versionsBody.replaceChildren();
     els.versionsEmpty.hidden = true;
     try {
@@ -322,7 +399,9 @@
   }
 
   async function rollbackTo(slug, version) {
-    if (!window.confirm(`确定将站点 ${slug} 回滚到版本 v${version} 吗？`)) return;
+    const site = selectedSite();
+    const siteName = site ? site.name : slug;
+    if (!window.confirm(`确定将站点 ${siteName} 回滚到版本 v${version} 吗？`)) return;
     if (busy) return;
     busy = true;
     try {
@@ -338,7 +417,7 @@
         throw new ApiError(await readApiError(response), response.status);
       }
       const result = await response.json();
-      showStatus(`已将站点 ${result.slug} 回滚到版本 v${result.currentVersion}。`, 'success');
+      showStatus(`已将站点 ${siteName} 回滚到版本 v${result.currentVersion}。`, 'success');
       await loadSites();
       await selectSite(slug);
     } catch (error) {
@@ -350,9 +429,11 @@
   }
 
   async function deleteSelectedSite() {
-    if (!selectedSlug) return;
+    if (selectedSlug === null) return;
     const slug = selectedSlug;
-    if (!window.confirm(`确定删除站点 ${slug} 及其全部版本吗？此操作不可恢复。`)) return;
+    const site = selectedSite();
+    const siteName = site ? site.name : slug;
+    if (!window.confirm(`确定删除站点 ${siteName} 及其全部版本吗？此操作不可恢复。`)) return;
     if (busy) return;
     busy = true;
     try {
@@ -363,12 +444,14 @@
         throw new ApiError(await readApiError(response), response.status);
       }
       selectedSlug = null;
+      resetPublishForm();
       els.versionsPanel.hidden = true;
       els.versionsBody.replaceChildren();
       els.versionsEmpty.hidden = true;
       els.versionsSiteLabel.textContent = '';
       els.resultPanel.hidden = true;
-      showStatus(`已删除站点 ${slug}。`, 'success');
+      updatePublishMode();
+      showStatus(`已删除站点 ${siteName}。`, 'success');
       await loadSites();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return;
@@ -380,24 +463,23 @@
 
   function showPublishResult(result) {
     els.resultPanel.hidden = false;
-    els.resultSummary.textContent = `站点 ${result.slug}　版本 v${result.version}　入口 ${result.entry}`;
+    els.resultSummary.textContent = `站点 ${result.name}（${result.slug}）　版本 v${result.version}　入口 ${result.entry}`;
     els.resultUrl.href = result.url;
     els.resultUrl.textContent = result.url;
     els.resultVersionUrl.href = result.versionUrl;
     els.resultVersionUrl.textContent = result.versionUrl;
   }
 
-  els.connectForm.addEventListener('submit', async (event) => {
-    event.preventDefault();
+  async function connect(entered, options = {}) {
     if (busy) return;
-    const entered = els.tokenInput.value.trim();
-    if (entered.length === 0) {
+    const value = entered.trim();
+    if (value.length === 0) {
       showConnectError('请输入管理 Token。');
       els.tokenInput.focus();
       return;
     }
     clearConnectError();
-    token = entered;
+    token = value;
     busy = true;
     els.connectSubmit.disabled = true;
     try {
@@ -406,9 +488,11 @@
         throw new ApiError(await readApiError(response), response.status);
       }
       const data = await response.json();
+      storeToken(value);
       els.tokenInput.value = '';
       setConnected(true);
       await loadSites(Array.isArray(data.sites) ? data.sites : []);
+      updatePublishMode();
       showStatus('已连接。', 'success');
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -416,21 +500,30 @@
       }
       token = '';
       setConnected(false);
-      showConnectError(error instanceof Error ? error.message : '连接失败。');
+      if (options.fromStorage) {
+        showConnectError('自动连接失败，请检查服务后重试或重新输入 Token。');
+      } else {
+        showConnectError(error instanceof Error ? error.message : '连接失败。');
+      }
     } finally {
       busy = false;
       els.connectSubmit.disabled = false;
     }
+  }
+
+  els.connectForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void connect(els.tokenInput.value);
   });
 
   els.publishForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (busy) return;
-    const slug = els.slugInput.value.trim();
+    const name = els.nameInput.value.trim();
     const file = els.fileInput.files && els.fileInput.files[0];
-    if (slug.length === 0) {
-      showStatus('请输入站点 slug。', 'error');
-      els.slugInput.focus();
+    if (name.length === 0) {
+      showStatus('请输入站点名称。', 'error');
+      els.nameInput.focus();
       return;
     }
     if (!file) {
@@ -440,29 +533,32 @@
     }
 
     const formData = new FormData();
+    formData.append('name', name);
     formData.append('file', file);
     const entry = els.entryInput.value;
     if (entry !== '') formData.append('entry', entry);
     const message = els.messageInput.value;
     if (message !== '') formData.append('message', message);
 
+    const targetPath =
+      selectedSlug !== null
+        ? `/admin/api/sites/${encodeURIComponent(selectedSlug)}/publish`
+        : '/admin/api/sites/publish';
+
     busy = true;
     els.publishSubmit.disabled = true;
     els.publishSubmit.textContent = '发布中…';
     try {
-      const response = await apiFetch(
-        `/admin/api/sites/${encodeURIComponent(slug)}/publish`,
-        { method: 'POST', body: formData },
-      );
+      const response = await apiFetch(targetPath, { method: 'POST', body: formData });
       if (!response.ok) {
         throw new ApiError(await readApiError(response), response.status);
       }
       const result = await response.json();
       showPublishResult(result);
-      showStatus(`已发布站点 ${result.slug} 的版本 v${result.version}。`, 'success');
+      showStatus(`已发布站点 ${result.name} 的版本 v${result.version}。`, 'success');
       els.fileInput.value = '';
       els.messageInput.value = '';
-      els.slugInput.value = result.slug;
+      els.nameInput.value = result.name;
       await loadSites();
       await selectSite(result.slug);
     } catch (error) {
@@ -471,8 +567,13 @@
     } finally {
       busy = false;
       els.publishSubmit.disabled = false;
-      els.publishSubmit.textContent = '发布';
+      updatePublishMode();
     }
+  });
+
+  els.newSite.addEventListener('click', () => {
+    if (busy) return;
+    resetToNewSite();
   });
 
   els.refreshSites.addEventListener('click', async () => {
@@ -481,7 +582,11 @@
     try {
       await loadSites();
       if (selectedSlug !== null) {
-        await selectSite(selectedSlug);
+        if (sites.some((site) => site.slug === selectedSlug)) {
+          await selectSite(selectedSlug);
+        } else {
+          resetToNewSite();
+        }
       }
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return;
@@ -496,4 +601,9 @@
   });
 
   setConnected(false);
+  const savedToken = readStoredToken();
+  if (savedToken.length > 0) {
+    els.tokenInput.value = savedToken;
+    void connect(savedToken, { fromStorage: true });
+  }
 })();

@@ -97,85 +97,99 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
     },
   );
 
+  const handlePublish = async (req: FastifyRequest, slug?: string) => {
+    if (!req.isMultipart()) {
+      throw new AppError('INVALID_INPUT', 'multipart/form-data is required');
+    }
+
+    let uploaded: { filename: string; buffer: Buffer } | null = null;
+    let name: string | undefined;
+    let entry: string | undefined;
+    let message: string | undefined;
+
+    for await (const part of req.parts()) {
+      if (part.type === 'file') {
+        if (part.fieldname !== 'file') {
+          part.file.resume();
+          throw new AppError('INVALID_INPUT', 'file field must be named "file"');
+        }
+        if (uploaded) {
+          part.file.resume();
+          throw new AppError('PAYLOAD_TOO_LARGE', 'only one file may be uploaded');
+        }
+        const buffer = await part.toBuffer();
+        if (part.file.truncated) {
+          throw new AppError('PAYLOAD_TOO_LARGE', 'payload too large');
+        }
+        uploaded = { filename: part.filename ?? '', buffer };
+      } else {
+        if (part.fieldnameTruncated || part.valueTruncated) {
+          throw new AppError('PAYLOAD_TOO_LARGE', 'multipart field too large');
+        }
+        if (part.fieldname === 'name' && typeof part.value === 'string') {
+          name = part.value;
+        } else if (part.fieldname === 'entry' && typeof part.value === 'string') {
+          entry = part.value;
+        } else if (part.fieldname === 'message' && typeof part.value === 'string') {
+          message = part.value;
+        }
+      }
+    }
+
+    if (!uploaded) {
+      throw new AppError('INVALID_INPUT', 'a file field is required');
+    }
+
+    const kind = uploadKind(uploaded.filename);
+    const effectiveName = name === '' ? undefined : name;
+    const effectiveEntry = entry === '' ? undefined : entry;
+    const effectiveMessage = message === '' ? undefined : message;
+
+    if (kind === 'html') {
+      if (effectiveEntry !== undefined && effectiveEntry !== 'index.html') {
+        throw new AppError(
+          'INVALID_ENTRY',
+          'entry must be index.html for single HTML uploads',
+        );
+      }
+      return service.publish({
+        slug,
+        name: effectiveName,
+        files: [{ path: 'index.html', data: uploaded.buffer }],
+        entry: effectiveEntry,
+        message: effectiveMessage,
+      });
+    }
+
+    if (kind === 'zip') {
+      const files = await extractZip(uploaded.buffer);
+      return service.publish({
+        slug,
+        name: effectiveName,
+        files,
+        entry: effectiveEntry,
+        message: effectiveMessage,
+      });
+    }
+
+    throw new AppError(
+      'INVALID_INPUT',
+      'file must have a .html, .htm, or .zip extension',
+    );
+  };
+
+  app.post('/admin/api/sites/publish', { onRequest: authHook }, async (req, reply) => {
+    const result = await handlePublish(req);
+    return reply.code(200).send(result);
+  });
+
   app.post(
     '/admin/api/sites/:slug/publish',
     { onRequest: authHook },
     async (req, reply) => {
       const { slug } = req.params as { slug: string };
-      if (!req.isMultipart()) {
-        throw new AppError('INVALID_INPUT', 'multipart/form-data is required');
-      }
-
-      let uploaded: { filename: string; buffer: Buffer } | null = null;
-      let entry: string | undefined;
-      let message: string | undefined;
-
-      for await (const part of req.parts()) {
-        if (part.type === 'file') {
-          if (part.fieldname !== 'file') {
-            part.file.resume();
-            throw new AppError('INVALID_INPUT', 'file field must be named "file"');
-          }
-          if (uploaded) {
-            part.file.resume();
-            throw new AppError('PAYLOAD_TOO_LARGE', 'only one file may be uploaded');
-          }
-          const buffer = await part.toBuffer();
-          if (part.file.truncated) {
-            throw new AppError('PAYLOAD_TOO_LARGE', 'payload too large');
-          }
-          uploaded = { filename: part.filename ?? '', buffer };
-        } else {
-          if (part.fieldnameTruncated || part.valueTruncated) {
-            throw new AppError('PAYLOAD_TOO_LARGE', 'multipart field too large');
-          }
-          if (part.fieldname === 'entry' && typeof part.value === 'string') {
-            entry = part.value;
-          } else if (part.fieldname === 'message' && typeof part.value === 'string') {
-            message = part.value;
-          }
-        }
-      }
-
-      if (!uploaded) {
-        throw new AppError('INVALID_INPUT', 'a file field is required');
-      }
-
-      const kind = uploadKind(uploaded.filename);
-      const effectiveEntry = entry === '' ? undefined : entry;
-      const effectiveMessage = message === '' ? undefined : message;
-
-      if (kind === 'html') {
-        if (effectiveEntry !== undefined && effectiveEntry !== 'index.html') {
-          throw new AppError(
-            'INVALID_ENTRY',
-            'entry must be index.html for single HTML uploads',
-          );
-        }
-        const result = await service.publish({
-          slug,
-          files: [{ path: 'index.html', data: uploaded.buffer }],
-          entry: effectiveEntry,
-          message: effectiveMessage,
-        });
-        return reply.code(200).send(result);
-      }
-
-      if (kind === 'zip') {
-        const files = await extractZip(uploaded.buffer);
-        const result = await service.publish({
-          slug,
-          files,
-          entry: effectiveEntry,
-          message: effectiveMessage,
-        });
-        return reply.code(200).send(result);
-      }
-
-      throw new AppError(
-        'INVALID_INPUT',
-        'file must have a .html, .htm, or .zip extension',
-      );
+      const result = await handlePublish(req, slug);
+      return reply.code(200).send(result);
     },
   );
 

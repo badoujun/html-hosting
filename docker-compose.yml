@@ -2,10 +2,9 @@ services:
   html-hosting:
     build: .
     ports:
-      - "8080:8080"
-      - "127.0.0.1:8081:8081"
+      - "8081:8081"
     environment:
-      PUBLIC_BASE_URL: http://localhost:8080
+      PUBLIC_BASE_URL: http://localhost:8081
     volumes:
       - html-data:/data
     restart: unless-stopped
